@@ -44,7 +44,7 @@ robomimic = [
     "d4rl",
     "patchelf",
     "robomimic==0.3.0",
-    "robosuite @ git+https://github.com/ARISE-Initiative/robosuite.git@v1.4.1",
+    "robosuite @ file:///tmp/robosuite-test",
 ]
 d3il = [
     "cython<3",
