@@ -32,6 +32,7 @@ class DiffusionTransformer(nn.Module):
         activation: str = "gelu",
         causal_attn: bool = True,
         n_cond_layers: int = 0,
+        **unused_kwargs,
     ):
         super().__init__()
         self.action_dim = action_dim
@@ -130,6 +131,80 @@ class DiffusionTransformer(nn.Module):
             )
         return state
 
+    def _adapter_delta(
+        self,
+        hidden: torch.Tensor,
+        adapter_feature: Optional[torch.Tensor],
+        adapter_gate: Optional[torch.Tensor],
+        adapter_scale: float,
+    ) -> Optional[torch.Tensor]:
+        if adapter_feature is None:
+            return None
+
+        if adapter_feature.ndim == 2:
+            adapter_feature = adapter_feature.unsqueeze(1)
+        if adapter_feature.ndim != 3 or adapter_feature.shape[-1] != self.n_emb:
+            raise ValueError(
+                f"Expected adapter_feature shape (B, steps, {self.n_emb}), "
+                f"got {tuple(adapter_feature.shape)}"
+            )
+        if adapter_feature.shape[1] == 1:
+            adapter_feature = adapter_feature.expand(-1, self.horizon_steps, -1)
+        elif adapter_feature.shape[1] != self.horizon_steps:
+            raise ValueError(
+                f"Expected 1 or {self.horizon_steps} adapter feature steps, "
+                f"got {adapter_feature.shape[1]}"
+            )
+
+        if adapter_gate is None:
+            adapter_gate = torch.ones(
+                (*adapter_feature.shape[:-1], 1),
+                device=hidden.device,
+                dtype=hidden.dtype,
+            )
+        else:
+            if adapter_gate.ndim == 2:
+                adapter_gate = adapter_gate.unsqueeze(1)
+            if adapter_gate.ndim != 3 or adapter_gate.shape[-1] != 1:
+                raise ValueError(
+                    f"Expected adapter_gate shape (B, steps, 1), got {tuple(adapter_gate.shape)}"
+                )
+            if adapter_gate.shape[1] == 1:
+                adapter_gate = adapter_gate.expand(-1, self.horizon_steps, -1)
+            elif adapter_gate.shape[1] != self.horizon_steps:
+                raise ValueError(
+                    f"Expected 1 or {self.horizon_steps} adapter gate steps, "
+                    f"got {adapter_gate.shape[1]}"
+                )
+
+        if adapter_feature.shape[:2] != hidden.shape[:2]:
+            raise ValueError(
+                f"Adapter tokens {tuple(adapter_feature.shape[:2])} do not match "
+                f"hidden tokens {tuple(hidden.shape[:2])}"
+            )
+        return (
+            float(adapter_scale)
+            * adapter_gate.to(device=hidden.device, dtype=hidden.dtype)
+            * torch.tanh(adapter_feature.to(device=hidden.device, dtype=hidden.dtype))
+        )
+
+    def _decode_with_adapter(
+        self,
+        action_tokens: torch.Tensor,
+        memory: torch.Tensor,
+        adapter_delta: Optional[torch.Tensor],
+    ) -> torch.Tensor:
+        if adapter_delta is None:
+            return self.decoder(tgt=action_tokens, memory=memory, tgt_mask=self.mask)
+
+        hidden = action_tokens
+        for layer in self.decoder.layers:
+            hidden = layer(hidden, memory, tgt_mask=self.mask)
+            hidden = hidden + adapter_delta
+        if self.decoder.norm is not None:
+            hidden = self.decoder.norm(hidden)
+        return hidden
+
     def forward(
         self,
         x: torch.Tensor,
@@ -168,6 +243,12 @@ class DiffusionTransformer(nn.Module):
 
         action_tokens = self.input_emb(x)
         action_tokens = self.drop(action_tokens + self.pos_emb[:, :horizon])
-        out = self.decoder(tgt=action_tokens, memory=memory, tgt_mask=self.mask)
+        adapter_delta = self._adapter_delta(
+            action_tokens,
+            cond.get("adapter_feature"),
+            cond.get("adapter_gate"),
+            cond.get("adapter_scale", 0.0),
+        )
+        out = self._decode_with_adapter(action_tokens, memory, adapter_delta)
         out = self.head(self.ln_f(out))
         return out
