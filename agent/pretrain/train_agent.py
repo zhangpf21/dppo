@@ -60,6 +60,7 @@ class PreTrainAgent:
 
     def __init__(self, cfg):
         super().__init__()
+        self.cfg = cfg
         self.seed = cfg.get("seed", 42)
         random.seed(self.seed)
         np.random.seed(self.seed)
@@ -130,6 +131,10 @@ class PreTrainAgent:
             gamma=1.0,
         )
         self.reset_parameters()
+        self.start_epoch = 1
+        resume_path = cfg.train.get("resume_path", None)
+        if resume_path:
+            self.load_checkpoint(resume_path)
 
     def run(self):
         raise NotImplementedError
@@ -151,6 +156,8 @@ class PreTrainAgent:
             "epoch": self.epoch,
             "model": self.model.state_dict(),
             "ema": self.ema_model.state_dict(),
+            "optimizer": self.optimizer.state_dict(),
+            "lr_scheduler": self.lr_scheduler.state_dict(),
         }
         savepath = os.path.join(self.checkpoint_dir, f"state_{self.epoch}.pt")
         torch.save(data, savepath)
@@ -161,8 +168,28 @@ class PreTrainAgent:
         loads model and ema from disk
         """
         loadpath = os.path.join(self.checkpoint_dir, f"state_{epoch}.pt")
-        data = torch.load(loadpath, weights_only=True)
+        self.load_checkpoint(loadpath)
 
-        self.epoch = data["epoch"]
+    def load_checkpoint(self, loadpath):
+        """Resume pre-training from a saved checkpoint.
+
+        Older checkpoints contain only model and EMA weights. In that case the
+        optimizer is reinitialized, while the scheduler is advanced to the
+        saved epoch so the learning-rate phase remains continuous.
+        """
+        data = torch.load(loadpath, map_location=self.cfg.device, weights_only=True)
+        resume_epoch = int(data["epoch"])
         self.model.load_state_dict(data["model"])
         self.ema_model.load_state_dict(data["ema"])
+        if "optimizer" in data:
+            self.optimizer.load_state_dict(data["optimizer"])
+        if "lr_scheduler" in data:
+            self.lr_scheduler.load_state_dict(data["lr_scheduler"])
+        else:
+            self.lr_scheduler.step(resume_epoch)
+        self.start_epoch = resume_epoch + 1
+        log.info(
+            "Resuming pre-training from %s at epoch %d",
+            loadpath,
+            self.start_epoch,
+        )

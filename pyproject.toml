@@ -21,7 +21,7 @@ dependencies = [
     "matplotlib==3.7.5",
     "omegaconf==2.3.0",
     "pretty_errors==1.2.25",
-    "torch==2.4.0",
+    "torch>=2.7.1,<3.0",
     "tqdm==4.66.5",
     "wandb==0.17.7"
 ]
@@ -41,10 +41,9 @@ kitchen = [
 ]
 robomimic = [
     "cython<3",
-    "d4rl",
     "patchelf",
     "robomimic==0.3.0",
-    "robosuite @ file:///tmp/robosuite-test",
+    "robosuite @ git+https://github.com/ARISE-Initiative/robosuite.git@v1.4.1",
 ]
 d3il = [
     "cython<3",

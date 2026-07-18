@@ -20,9 +20,16 @@ class TrainDiffusionAgent(PreTrainAgent):
     def run(self):
 
         timer = Timer()
-        self.epoch = 1
+        if self.start_epoch > self.n_epochs:
+            log.info(
+                "Checkpoint already reached epoch %d (target: %d); nothing to train.",
+                self.start_epoch - 1,
+                self.n_epochs,
+            )
+            return
+        self.epoch = self.start_epoch
         cnt_batch = 0
-        for _ in range(self.n_epochs):
+        for self.epoch in range(self.start_epoch, self.n_epochs + 1):
 
             # train
             loss_train_epoch = []
@@ -80,6 +87,3 @@ class TrainDiffusionAgent(PreTrainAgent):
                         step=self.epoch,
                         commit=True,
                     )
-
-            # count
-            self.epoch += 1
