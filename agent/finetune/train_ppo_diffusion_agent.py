@@ -429,7 +429,6 @@ class TrainPPODiffusionAgent(TrainPPOAgent):
                 run_results[-1]["chains_trajs"] = chains_trajs
                 run_results[-1]["reward_trajs"] = reward_trajs
             if self.itr % self.log_freq == 0:
-                import pdb; pdb.set_trace()
                 time = timer()
                 run_results[-1]["time"] = time
                 if eval_mode:

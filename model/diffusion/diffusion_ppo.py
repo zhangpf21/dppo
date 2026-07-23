@@ -147,15 +147,19 @@ class PPODiffusion(VPGDiffusion):
         ratio = logratio.exp()
 
         # exponentially interpolate between the base and the current clipping value over denoising steps and repeat
-        t = (denoising_inds.float() / (self.ft_denoising_steps - 1)).to(self.device)
         if self.ft_denoising_steps > 1:
+            t = (denoising_inds.float() / (self.ft_denoising_steps - 1)).to(
+                self.device
+            )
             clip_ploss_coef = self.clip_ploss_coef_base + (
                 self.clip_ploss_coef - self.clip_ploss_coef_base
             ) * (torch.exp(self.clip_ploss_coef_rate * t) - 1) / (
                 math.exp(self.clip_ploss_coef_rate) - 1
             )
         else:
-            clip_ploss_coef = t
+            # With one fine-tuned denoising step there is no interpolation axis.
+            # Use the configured PPO clipping coefficient directly and avoid 0 / 0.
+            clip_ploss_coef = torch.full_like(ratio, self.clip_ploss_coef)
 
         # get kl difference and whether value clipped
         with torch.no_grad():
